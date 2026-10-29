@@ -62,7 +62,6 @@ export default function ComboboxDemo({
       ? currentValues.filter((v) => v !== value)
       : [...currentValues, value]
     onSelectedValuesChange(newValues)
-    console.log(newValues)
   }
 
   const getButtonText = () => {
