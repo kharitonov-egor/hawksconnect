@@ -2,9 +2,11 @@ import { OpenRouter } from '@openrouter/sdk';
 import type { ChatContentItems } from '@openrouter/sdk/models';
 import { z } from 'zod';
 
+const MODEL = 'openai/gpt-5.6-luna';
+
 const EventOrNotSchema = z.object({ isEvent: z.boolean() });
 
-const CAMPUSES = ['brandon', 'dale_mabry', 'plantcity', 'southshore', 'ybor', 'hawkslanding'] as const;
+export const CAMPUSES = ['brandon', 'dale_mabry', 'plantcity', 'southshore', 'ybor', 'hawkslanding'] as const;
 
 const EventInfoSchema = z.object({
   name: z.string().nullable(),
@@ -15,8 +17,43 @@ const EventInfoSchema = z.object({
   location: z.string().nullable(),
 });
 
+const EventListSchema = z.object({ events: z.array(EventInfoSchema) });
+
 export type EventInfo = z.infer<typeof EventInfoSchema>;
 
+const EVENT_INFO_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    name: { type: ['string', 'null'] },
+    description: { type: ['string', 'null'] },
+    startTime: { type: ['string', 'null'] },
+    endTime: { type: ['string', 'null'] },
+    campus: { type: ['string', 'null'], enum: [...CAMPUSES, null] },
+    location: { type: ['string', 'null'] },
+  },
+  required: ['name', 'description', 'startTime', 'endTime', 'campus', 'location'],
+  additionalProperties: false,
+};
+
+// Scraped posts carry ~16k chars of comments, tagged users and CDN URLs; the model only needs these.
+const POST_FIELDS_FOR_MODEL = ['caption', 'timestamp', 'alt', 'ownerFullName', 'ownerUsername', 'locationName'] as const;
+
+function compactPost(post: unknown): unknown {
+  if (typeof post !== 'object' || post === null) {
+    return post;
+  }
+
+  const source = post as Record<string, unknown>;
+  const compact: Record<string, unknown> = {};
+
+  for (const field of POST_FIELDS_FOR_MODEL) {
+    if (source[field] !== undefined && source[field] !== null && source[field] !== '') {
+      compact[field] = source[field];
+    }
+  }
+
+  return compact;
+}
 
 export type LLMAnalyzerConstructor = {
   apiKey?: string;
@@ -24,8 +61,8 @@ export type LLMAnalyzerConstructor = {
 
 };
 
-export class LLMAnalyzer {   
-    
+export class LLMAnalyzer {
+
   private apiKey: string;
   private passData: unknown;
 
@@ -45,7 +82,7 @@ export class LLMAnalyzer {
   private async userContent(): Promise<ChatContentItems[]> {
 
     const content: ChatContentItems[] = [
-      { type: 'text', text: JSON.stringify(this.passData) },
+      { type: 'text', text: JSON.stringify(compactPost(this.passData)) },
     ];
 
     const displayUrl =
@@ -78,7 +115,7 @@ export class LLMAnalyzer {
     return content;
   }
 
-  async eventOrNot(): Promise<boolean> {
+  private async completeJson(systemPrompt: string, schemaName: string, schema: Record<string, unknown>): Promise<unknown> {
 
     const client = new OpenRouter({
         apiKey: this.apiKey,
@@ -86,24 +123,15 @@ export class LLMAnalyzer {
 
     const response = await client.chat.send({
         chatRequest: {
-          model: 'openai/gpt-5.6',
+          model: MODEL,
           stream: false,
           messages: [
-            { role: 'system', content: PROMPT_eventOrNot },
+            { role: 'system', content: systemPrompt },
             { role: 'user', content: await this.userContent() },
           ],
           responseFormat: {
             type: 'json_schema',
-            jsonSchema: {
-              name: 'event_or_not',
-              strict: true,
-              schema: {
-                type: 'object',
-                properties: { isEvent: { type: 'boolean' } },
-                required: ['isEvent'],
-                additionalProperties: false,
-              },
-            },
+            jsonSchema: { name: schemaName, strict: true, schema },
           },
         },
     });
@@ -118,78 +146,52 @@ export class LLMAnalyzer {
       throw new Error('Empty response from OpenRouter');
     }
 
-    return EventOrNotSchema.parse(JSON.parse(content)).isEvent;
+    return JSON.parse(content);
+  }
+
+  async eventOrNot(): Promise<boolean> {
+
+    const result = await this.completeJson(PROMPT_eventOrNot, 'event_or_not', {
+      type: 'object',
+      properties: { isEvent: { type: 'boolean' } },
+      required: ['isEvent'],
+      additionalProperties: false,
+    });
+
+    return EventOrNotSchema.parse(result).isEvent;
 
   }
 
-  async extractEventInfo(): Promise<EventInfo> {
+  async extractEvents(): Promise<EventInfo[]> {
 
-    const client = new OpenRouter({
-      apiKey: this.apiKey,
+    const result = await this.completeJson(PROMPT_extractEvents, 'event_list', {
+      type: 'object',
+      properties: { events: { type: 'array', items: EVENT_INFO_JSON_SCHEMA } },
+      required: ['events'],
+      additionalProperties: false,
     });
 
-    const response = await client.chat.send({
-      chatRequest: {
-        model: 'openai/gpt-5.6',
-        stream: false,
-        messages: [
-          { role: 'system', content: PROMPT_extractEventInfo },
-          { role: 'user', content: await this.userContent() },
-        ],
-        responseFormat: {
-          type: 'json_schema',
-          jsonSchema: {
-            name: 'event_info',
-            strict: true,
-            schema: {
-              type: 'object',
-              properties: {
-                name: { type: ['string', 'null'] },
-                description: { type: ['string', 'null'] },
-                startTime: { type: ['string', 'null'] },
-                endTime: { type: ['string', 'null'] },
-                campus: { type: ['string', 'null'], enum: [...CAMPUSES, null] },
-                location: { type: ['string', 'null'] },
-              },
-              required: ['name', 'description', 'startTime', 'endTime', 'campus', 'location'],
-              additionalProperties: false,
-            },
-          },
-        },
-      },
-    });
-
-    if (!('choices' in response)) {
-      throw new Error('Unexpected streaming response from OpenRouter');
-    }
-
-    const content = response.choices[0]?.message.content;
-
-    if (typeof content !== 'string') {
-      throw new Error('Empty response from OpenRouter');
-    }
-
-    return EventInfoSchema.parse(JSON.parse(content));
+    return EventListSchema.parse(result).events;
 
   }
 }
 
 
 const PROMPT_eventOrNot = `
+You classify Instagram posts made by student organizations at Hillsborough College. You get the post's caption, timestamp and alt text, along with the post's image. Decide whether the post announces at least one specific event that students could attend: something with a date (and usually a time and place). Read any text printed on the image itself - flyers usually carry the date, time, and location there rather than in the caption.
 
+Answer true for single-event flyers and for schedules or collages that list several dated events (for example, a "week of welcome" calendar). Answer false for recaps of past events, photo dumps, congratulations, member spotlights, and general promotion with no date. When unsure, answer true.
 
-You are a Master at Classifying Instagram Posts for Hillsborough College. You will be fed all information about the post that was made by one of the Instagram accounts of a student organization, along with the post's image, and you will need to decide if it's an event or not. Read any text printed on the image itself - flyers usually carry the date, time, and location there rather than in the caption. Highlights to look for are:
-- the date and event of the date
-- the day of the event If it's a collage of multiple events, classify it as false. Respond with a JSON object of the form {"isEvent": true} or {"isEvent": false}.
-
-
+Respond with a JSON object of the form {"isEvent": true} or {"isEvent": false}.
 `
 
-const PROMPT_extractEventInfo = `
+const PROMPT_extractEvents = `
 
-You extract structured event details from Instagram posts made by student organizations at Hillsborough  College. You are given the raw scraped post (caption, timestamp, and other metadata) together with the post's image, and must return the event's details. The image is usually a flyer: read the text printed on it carefully, since the date, time, and location are often only there and not in the caption. When the caption and the flyer disagree, trust the flyer.
+You extract structured event details from Instagram posts made by student organizations at Hillsborough College. You are given the post's caption, timestamp and alt text together with the post's image, and must return the details of every event the post announces. The image is usually a flyer: read the text printed on it carefully, since the date, time, and location are often only there and not in the caption. When the caption and the flyer disagree, trust the flyer.
 
-Rules:
+Return {"events": [...]}, with one entry per distinct event. A flyer for a single event gives one entry. A schedule or calendar that lists different activities on different days gives one entry per activity. Return an empty list if the post does not announce an event with a date (a recap, a photo dump, or general promotion).
+
+Rules for each entry:
 - name: a short, human-readable title for the event. Do not include hashtags, emojis, or the organization's handle.
 - description: 1-3 sentences summarizing what the event is, in plain prose. You may pull wording directly from the caption, but strip hashtags, emojis, and handles. Do not include the event's date, start/end time, or location in the description; those belong in their own fields.
 - startTime / endTime: ISO 8601 timestamps with an offset, in Eastern Time (e.g. "2026-03-14T18:00:00-04:00"). Any time shown on the flyer or in the caption is already Eastern Time, so use it exactly as written and only attach the correct offset (-05:00 for EST, -04:00 for EDT). The post's own timestamp tells you roughly when it was published; use it to infer the year, and assume the event is in the future relative to that. If a start time is given but no end time, set endTime to one hour after the start. If no time of day is given but a date is, use T00:00:00 for the start and null for the end.

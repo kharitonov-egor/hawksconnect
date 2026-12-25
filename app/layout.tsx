@@ -7,9 +7,24 @@ const montserrat = Montserrat({
   subsets: ["latin"],
 });
 
+const description = "Every campus event and club meetup at Hillsborough College, in one place.";
+
 export const metadata: Metadata = {
+  metadataBase: new URL("https://www.hawksconnect.com"),
   title: "HawksConnect",
-  description: "Connect with people across Hillsborough College",
+  description,
+  openGraph: {
+    title: "HawksConnect",
+    description,
+    url: "/",
+    siteName: "HawksConnect",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "HawksConnect",
+    description,
+  },
 };
 
 export default function RootLayout({

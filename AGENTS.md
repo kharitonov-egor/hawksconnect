@@ -26,6 +26,7 @@ more detail. The landing page also collects waitlist email sign-ups.
 ```
 app/
   page.tsx              Landing page (NavBar + Main + Footer)
+  EmptyState.tsx        Shared empty state, and the "unavailable right now" state for database outages
   main.tsx              Hero + waitlist email capture
   layout.tsx            Root layout, Montserrat font, metadata
   NavBar.tsx            Sticky top nav (Events, FAQ)
@@ -37,15 +38,20 @@ app/
     eventStuff.tsx      Shared event metadata (time, location, club, insta)
     campusChoice.tsx    Multi-select campus combobox (shadcn Popover + Command)
     UpcomingPastChoice.tsx  Upcoming vs. past toggle
-    [id]/page.tsx       Event detail page (looked up by instaShortURL)
+    [id]/page.tsx       Event detail page (looked up by slug, then instaShortURL)
   faq/
     page.tsx            FAQ page
     faqData.ts          FAQ content
   login/page.tsx        Email/password login (Supabase Auth)
   signup/page.tsx       Sign-up
+  api/fetch/route.ts    Scrapes club Instagram accounts and saves new events
   lib/
-    supabase.ts         Browser Supabase client
+    supabase.ts         Browser Supabase clients: `publicSupabase` for public reads, `supabase` for anything tied to a login
+    supabase-admin.ts   Server-only client (secret key) used by the scraper
+    events.ts           EventRow type, shared select, date/time formatting
+    event-pipeline.ts   Scrape → classify → extract → save, shared by the route and scripts/
     posthog-server.ts   Server-side PostHog client (singleton)
+scripts/backfill-events.ts  One-off backfill over a date range (npx tsx)
   globals.css           Tailwind + theme tokens
 components/ui/          shadcn primitives (button, input, dialog, popover, command)
 lib/utils.ts            cn() class-merge helper
@@ -55,9 +61,16 @@ next.config.ts         PostHog /ingest rewrites + remote image hosts
 
 ## Data model (Supabase)
 
-- **`events_test`** — events. Key columns: `id`, `name`, `description`,
-  `originalDescription`, `startTime`, `endTime`, `campus`, `location`, `club`,
-  `attending`, `flyerURL` / `imageURL`, `instaShortURL` (used as the detail-page slug).
+- **`events`** — events. Key columns: `id`, `name`, `description`, `startTime`,
+  `endTime`, `campus`, `location`, `flyerURL` (path in the `flyers` storage bucket),
+  `instaShortURL`, `slug` (detail-page key; `<shortCode>-2`, `-3` when one post lists
+  several events), `organizer` (FK to `organizers.id`; there is no `club` column, embed
+  `organizers(id, name)` instead). Only reads are open to the public; the scraper writes
+  with the secret key.
+- **`organizers`** — clubs. `socialLinks.instagram` drives the scraper; `location` holds
+  a campus key.
+- **`rsvps`** / **`club_follows`** — per-user rows, FK to `events` / `organizers`.
+- **`events_test`** — legacy table from before `events`. Nothing reads or writes it.
 - **`wailtlistEmails`** — waitlist sign-ups (`emal` column). Note the existing
   spelling in the schema; match it exactly when querying.
 - **Auth** — Supabase email/password. Users log in with their Hawkmail
@@ -112,7 +125,9 @@ write flyers into the `flyers` storage bucket) — never import it client-side.
 
 ## Gotchas
 
-- The events table is named `events_test`.
+- The live table is `events`; `events_test` is a leftover with a near-identical schema.
 - The waitlist column is misspelled `emal` in `wailtlistEmails`.
-- Event detail pages are keyed by `instaShortURL`, not `id`.
+- Event detail pages are keyed by `slug`, not `id`.
+- Date-only events are stored at local midnight with no `endTime`; `hasTimeOfDay()` in
+  `app/lib/events.ts` hides the time for them.
 - Campus key strings differ between files — verify before reusing.
