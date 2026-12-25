@@ -254,6 +254,7 @@ To stop the server, press **Ctrl+C** in that terminal.
 | `Cannot find module ...` | You skipped `npm install` |
 | Port 3000 already in use | Something else is running on it; stop it, or run `npm run dev -- -p 3001` |
 | Site loads but no events appear | Your Supabase values in `.env.local` are missing or wrong |
+| "Events are unavailable right now" | The site can't reach Supabase. If the values in `.env.local` are right, the free project has probably paused. Ask Egor to open it in the Supabase dashboard and click **Resume project** |
 
 ## Step 6: Make a change and open a pull request
 

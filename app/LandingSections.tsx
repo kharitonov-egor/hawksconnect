@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import Link from "next/link"
 import { ArrowRight, CalendarCheck, Instagram, ScanText } from "lucide-react"
 
-import { supabase } from "./lib/supabase"
+import { publicSupabase } from "./lib/supabase"
 import { EVENT_SELECT, startOfToday, type EventRow } from "./lib/events"
 import Event from "./events/event"
 
@@ -30,7 +30,7 @@ export default function LandingSections() {
     const [upcoming, setUpcoming] = useState<EventRow[]>([])
 
     useEffect(() => {
-        supabase
+        publicSupabase
             .from("events")
             .select(EVENT_SELECT)
             .gte("startTime", startOfToday())

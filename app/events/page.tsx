@@ -1,13 +1,14 @@
 "use client"
-import { CalendarDays, CalendarX2, Search, X } from 'lucide-react'
+import { CalendarDays, Search, X } from 'lucide-react'
 import NavBar from "../NavBar"
 import { useState, useEffect, useMemo } from "react";
-import { supabase } from "../lib/supabase";
+import { publicSupabase } from "../lib/supabase";
 import CampusChoice, { campuses } from "./campusChoice"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import UpcomingPastChoice from "./UpcomingPastChoice"
 import Footer from "../Footer"
+import EmptyState, { UnavailableState } from "../EmptyState"
 import posthog from "posthog-js"
 import Event, { EventCardSkeleton } from "./event"
 import { EVENT_SELECT, organizerName, startOfToday, type EventRow } from "../lib/events"
@@ -23,7 +24,7 @@ async function fetchEvents(selectedCampuses: string[], timeframe: string): Promi
         return { events: [], failed: false }
     }
 
-    let query = supabase.from("events").select(EVENT_SELECT)
+    let query = publicSupabase.from("events").select(EVENT_SELECT)
 
     if (selectedCampuses.length < campuses.length) {
         query = query.in("campus", selectedCampuses)
@@ -134,11 +135,7 @@ export default function App() {
                             {Array.from({ length: 6 }, (_, i) => <EventCardSkeleton key={i}/>)}
                         </div>
                     ) : result?.failed ? (
-                        <EmptyState
-                            title="Couldn't load events"
-                            message="Something went wrong on our end. Give it another try."
-                            action={<Button onClick={() => setRetryCount(count => count + 1)} className="bg-[#001E60] hover:bg-[#06357A]">Try again</Button>}
-                        />
+                        <UnavailableState title="Events are unavailable right now" onRetry={() => setRetryCount(count => count + 1)}/>
                     ) : selectedCampuses.length === 0 ? (
                         <EmptyState
                             title="No campus selected"
@@ -173,17 +170,6 @@ export default function App() {
                 </div>
             </div>
             <Footer/>
-        </div>
-    )
-}
-
-function EmptyState({ title, message, action }: { title: string; message: string; action?: React.ReactNode }) {
-    return (
-        <div className="flex flex-col items-center text-center gap-3 py-16 px-6 bg-white rounded-xl border border-dashed border-gray-300">
-            <CalendarX2 size={36} className="text-[#06357A]/60"/>
-            <h3 className="text-lg font-semibold text-[#06357A]">{title}</h3>
-            <p className="text-gray-500 max-w-[420px]">{message}</p>
-            {action ? <div className="mt-2">{action}</div> : null}
         </div>
     )
 }

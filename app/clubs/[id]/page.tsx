@@ -5,8 +5,9 @@ import { useEffect, useState } from "react"
 import { ArrowLeft, Instagram, MapPin } from "lucide-react"
 import NavBar from "../../NavBar"
 import Footer from "../../Footer"
+import EmptyState, { UnavailableState } from "../../EmptyState"
 import { Button } from "@/components/ui/button"
-import { supabase } from "../../lib/supabase"
+import { publicSupabase } from "../../lib/supabase"
 import { campusLabel } from "../../lib/campus"
 import { EVENT_SELECT, type EventRow } from "../../lib/events"
 import Event, { EventCardSkeleton } from "../../events/event"
@@ -33,22 +34,28 @@ export default function ClubDetailPage() {
 
     const [club, setClub] = useState<Club | null>(null)
     const [events, setEvents] = useState<EventRow[] | null>(null)
+    const [problem, setProblem] = useState<"missing" | "unavailable" | null>(null)
+    const [eventsFailed, setEventsFailed] = useState(false)
+    const [retryCount, setRetryCount] = useState(0)
+    const retry = () => setRetryCount(count => count + 1)
 
     useEffect(() => {
         const load = async () => {
-            const { data: clubData, error: clubError } = await supabase
+            const { data: clubData, error: clubError } = await publicSupabase
                 .from("organizers")
                 .select("*")
                 .eq("id", clubId)
                 .maybeSingle()
 
             if (clubError || !clubData) {
-                console.error("Error fetching club:", clubError)
+                if (clubError) console.error("Error fetching club:", clubError)
+                setProblem(clubError ? "unavailable" : "missing")
                 return
             }
+            setProblem(null)
             setClub(clubData as Club)
 
-            const { data: eventData, error: eventError } = await supabase
+            const { data: eventData, error: eventError } = await publicSupabase
                 .from("events")
                 .select(EVENT_SELECT)
                 .eq("organizer", clubId)
@@ -56,20 +63,29 @@ export default function ClubDetailPage() {
 
             if (eventError) {
                 console.error("Error fetching club events:", eventError)
-                setEvents([])
-                return
             }
+            setEventsFailed(!!eventError)
             setEvents((eventData ?? []) as EventRow[])
         }
         load()
-    }, [clubId])
+    }, [clubId, retryCount])
 
     if (!club) {
         return (
             <div className="flex flex-col min-h-screen w-full bg-zinc-50 text-black">
                 <NavBar useCase="clubs"/>
-                <div className="flex-1 flex items-center justify-center">
-                    <h2 className="text-gray-500">Loading club...</h2>
+                <div className="flex-1 flex items-center justify-center p-4">
+                    {problem === "unavailable" ? (
+                        <UnavailableState title="This club is unavailable right now" onRetry={retry}/>
+                    ) : problem === "missing" ? (
+                        <EmptyState
+                            title="We couldn't find that club"
+                            message="The link may be old, or the club is no longer listed."
+                            action={<Button variant="outline" onClick={() => router.push("/clubs")}>Browse all clubs</Button>}
+                        />
+                    ) : (
+                        <h2 className="text-gray-500">Loading club...</h2>
+                    )}
                 </div>
                 <Footer/>
             </div>
@@ -129,6 +145,8 @@ export default function ClubDetailPage() {
                         <div className='grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5'>
                             {Array.from({ length: 3 }, (_, i) => <EventCardSkeleton key={i}/>)}
                         </div>
+                    ) : eventsFailed ? (
+                        <UnavailableState title="This club's events are unavailable right now" onRetry={retry}/>
                     ) : events.length === 0 ? (
                         <h2 className='text-center text-gray-500 py-10'>No events from this club yet.</h2>
                     ) : (

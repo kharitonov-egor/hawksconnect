@@ -8,6 +8,7 @@ import { Eye, EyeOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { supabase } from "../lib/supabase"
+import { AUTH_UNAVAILABLE_MESSAGE, isAuthUnavailable } from "../lib/auth-errors"
 import { campuses } from "../events/campusChoice"
 import posthog from "posthog-js"
 
@@ -63,7 +64,7 @@ export default function SignupPage() {
         setLoading(false)
 
         if (signUpError) {
-            setError(signUpError.message)
+            setError(isAuthUnavailable(signUpError) ? AUTH_UNAVAILABLE_MESSAGE : signUpError.message)
             posthog.capture("signup_error_occurred", { error_reason: "server_error" })
             return
         }

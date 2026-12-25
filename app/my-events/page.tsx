@@ -5,10 +5,14 @@ import { useRouter } from "next/navigation"
 import { CalendarCheck } from 'lucide-react'
 import NavBar from "../NavBar"
 import Footer from "../Footer"
+import { UnavailableState } from "../EmptyState"
 import { Button } from "@/components/ui/button"
 import { supabase } from "../lib/supabase"
+import { isAuthUnavailable } from "../lib/auth-errors"
 import Event, { EventCardSkeleton } from "../events/event"
 import { EVENT_SELECT, type EventRow } from "../lib/events"
+
+const LOAD_TIMEOUT_MS = 8000
 
 interface RSVPRow {
     event_id: number
@@ -17,19 +21,25 @@ interface RSVPRow {
 
 export default function MyEventsPage() {
     const router = useRouter()
-    const [loadingAuth, setLoadingAuth] = useState(true)
     const [events, setEvents] = useState<EventRow[] | null>(null)
+    const [failed, setFailed] = useState(false)
+    const [retryCount, setRetryCount] = useState(0)
 
     useEffect(() => {
+        const timeout = setTimeout(() => setFailed(true), LOAD_TIMEOUT_MS)
+
         const load = async () => {
-            const { data: { user } } = await supabase.auth.getUser()
+            const { data: { user }, error: authError } = await supabase.auth.getUser()
+
+            if (isAuthUnavailable(authError)) {
+                setFailed(true)
+                return
+            }
 
             if (!user) {
                 router.push("/login")
                 return
             }
-
-            setLoadingAuth(false)
 
             const { data, error } = await supabase
                 .from("rsvps")
@@ -38,7 +48,7 @@ export default function MyEventsPage() {
 
             if (error) {
                 console.error("Error fetching RSVPs:", error)
-                setEvents([])
+                setFailed(true)
                 return
             }
 
@@ -47,12 +57,13 @@ export default function MyEventsPage() {
                 .filter((event): event is EventRow => event !== null)
                 .sort((a, b) => new Date(a.startTime ?? 0).getTime() - new Date(b.startTime ?? 0).getTime())
 
+            setFailed(false)
             setEvents(rsvpEvents)
         }
-        load()
-    }, [router])
+        load().finally(() => clearTimeout(timeout))
 
-    if (loadingAuth) return null
+        return () => clearTimeout(timeout)
+    }, [router, retryCount])
 
     return (
         <div className="flex flex-col min-h-screen w-full bg-zinc-50 text-black">
@@ -65,7 +76,9 @@ export default function MyEventsPage() {
                         <h2 className="text-2xl md:text-3xl lg:text-4xl font-semibold">My Events</h2>
                     </div>
 
-                    {events === null ? (
+                    {failed ? (
+                        <UnavailableState title="Your events are unavailable right now" onRetry={() => setRetryCount(count => count + 1)}/>
+                    ) : events === null ? (
                         <div className='grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5'>
                             {Array.from({ length: 3 }, (_, i) => <EventCardSkeleton key={i}/>)}
                         </div>

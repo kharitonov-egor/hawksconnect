@@ -3,18 +3,19 @@
 import { useEffect, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import Image from "next/image"
-import { ArrowLeft, CalendarX2 } from "lucide-react"
+import { ArrowLeft } from "lucide-react"
 import posthog from "posthog-js"
 
 import Navbar from "../../NavBar"
 import Footer from "../../Footer"
+import EmptyState, { UnavailableState } from "../../EmptyState"
 import { Button } from "../../../components/ui/button"
 import EventStuff from "../eventStuff"
 import RSVPButton from "../RSVPButton"
 import AddToCalendarButton from "../AddToCalendarButton"
 import InstagramLinkButton from "../InstagramLinkButton"
 
-import { supabase } from "../../lib/supabase"
+import { publicSupabase } from "../../lib/supabase"
 import { flyerSrc } from "../../lib/flyer-url"
 import { campusLabel } from "../../lib/campus"
 import { EVENT_SELECT, organizerName, type EventRow } from "../../lib/events"
@@ -22,16 +23,17 @@ import { EVENT_SELECT, organizerName, type EventRow } from "../../lib/events"
 type LoadState =
     | { status: "loading" }
     | { status: "missing" }
+    | { status: "unavailable" }
     | { status: "loaded"; event: EventRow }
 
-async function fetchEvent(slug: string): Promise<EventRow | null> {
-    const bySlug = await supabase.from("events").select(EVENT_SELECT).eq("slug", slug).maybeSingle()
+async function fetchEvent(slug: string): Promise<LoadState> {
+    const bySlug = await publicSupabase.from("events").select(EVENT_SELECT).eq("slug", slug).maybeSingle()
 
     if (bySlug.data) {
-        return bySlug.data as EventRow
+        return { status: "loaded", event: bySlug.data as EventRow }
     }
 
-    const byShortCode = await supabase
+    const byShortCode = await publicSupabase
         .from("events")
         .select(EVENT_SELECT)
         .eq("instaShortURL", slug)
@@ -42,7 +44,13 @@ async function fetchEvent(slug: string): Promise<EventRow | null> {
         console.error("Error fetching event:", bySlug.error ?? byShortCode.error)
     }
 
-    return (byShortCode.data?.[0] as EventRow | undefined) ?? null
+    const event = byShortCode.data?.[0] as EventRow | undefined
+
+    if (event) {
+        return { status: "loaded", event }
+    }
+
+    return { status: bySlug.error || byShortCode.error ? "unavailable" : "missing" }
 }
 
 export default function EventPage() {
@@ -51,17 +59,20 @@ export default function EventPage() {
     const slug = params.id as string
     const router = useRouter()
 
-    const [state, setState] = useState<LoadState & { slug: string } | null>(null)
-    const current: LoadState = state?.slug === slug ? state : { status: "loading" }
+    const [retryCount, setRetryCount] = useState(0)
+    const requestKey = `${slug}|${retryCount}`
+    const [state, setState] = useState<LoadState & { key: string } | null>(null)
+    const current: LoadState = state?.key === requestKey ? state : { status: "loading" }
 
     useEffect(() => {
         let ignore = false
 
-        fetchEvent(slug).then(event => {
+        fetchEvent(slug).then(next => {
             if (ignore) return
-            setState(event ? { status: "loaded", event, slug } : { status: "missing", slug })
+            setState({ ...next, key: requestKey })
 
-            if (event) {
+            if (next.status === "loaded") {
+                const { event } = next
                 posthog.capture("event_detail_viewed", {
                     event_id: event.id,
                     event_name: event.name,
@@ -72,7 +83,7 @@ export default function EventPage() {
         })
 
         return () => { ignore = true }
-    }, [slug])
+    }, [slug, requestKey])
 
     return (
 
@@ -90,12 +101,13 @@ export default function EventPage() {
                     {current.status === "loading" ? (
                         <DetailSkeleton/>
                     ) : current.status === "missing" ? (
-                        <div className="flex flex-col items-center text-center gap-3 py-16 px-6 bg-white rounded-xl border border-dashed border-gray-300">
-                            <CalendarX2 size={36} className="text-[#06357A]/60"/>
-                            <h1 className="text-lg font-semibold text-[#06357A]">We couldn&apos;t find that event</h1>
-                            <p className="text-gray-500 max-w-[420px]">The link may be old, or the club took the post down.</p>
-                            <Button variant="outline" className="mt-2" onClick={() => router.push("/events")}>Browse all events</Button>
-                        </div>
+                        <EmptyState
+                            title="We couldn't find that event"
+                            message="The link may be old, or the club took the post down."
+                            action={<Button variant="outline" onClick={() => router.push("/events")}>Browse all events</Button>}
+                        />
+                    ) : current.status === "unavailable" ? (
+                        <UnavailableState title="This event is unavailable right now" onRetry={() => setRetryCount(count => count + 1)}/>
                     ) : (
                         <EventDetail event={current.event}/>
                     )}

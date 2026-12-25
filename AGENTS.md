@@ -26,6 +26,7 @@ more detail. The landing page also collects waitlist email sign-ups.
 ```
 app/
   page.tsx              Landing page (NavBar + Main + Footer)
+  EmptyState.tsx        Shared empty state, and the "unavailable right now" state for database outages
   main.tsx              Hero + waitlist email capture
   layout.tsx            Root layout, Montserrat font, metadata
   NavBar.tsx            Sticky top nav (Events, FAQ)
@@ -45,7 +46,7 @@ app/
   signup/page.tsx       Sign-up
   api/fetch/route.ts    Scrapes club Instagram accounts and saves new events
   lib/
-    supabase.ts         Browser Supabase client
+    supabase.ts         Browser Supabase clients: `publicSupabase` for public reads, `supabase` for anything tied to a login
     supabase-admin.ts   Server-only client (secret key) used by the scraper
     events.ts           EventRow type, shared select, date/time formatting
     event-pipeline.ts   Scrape → classify → extract → save, shared by the route and scripts/

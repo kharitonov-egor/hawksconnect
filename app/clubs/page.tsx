@@ -5,27 +5,37 @@ import Link from "next/link"
 import { Users } from 'lucide-react'
 import NavBar from "../NavBar"
 import Footer from "../Footer"
-import { supabase } from "../lib/supabase"
+import { UnavailableState } from "../EmptyState"
+import { publicSupabase } from "../lib/supabase"
+
+interface ClubSummary {
+    id: number
+    name: string | null
+    description: string | null
+    type: string | null
+    location: string | null
+}
 
 export default function ClubsPage() {
-    const [clubs, setClubs] = useState<any[] | null>(null)
+    const [clubs, setClubs] = useState<ClubSummary[] | null>(null)
+    const [failed, setFailed] = useState(false)
+    const [retryCount, setRetryCount] = useState(0)
 
     useEffect(() => {
         const load = async () => {
-            const { data, error } = await supabase
+            const { data, error } = await publicSupabase
                 .from("organizers")
                 .select("*")
                 .order("name", { ascending: true })
 
             if (error) {
                 console.error("Error fetching clubs:", error)
-                setClubs([])
-                return
             }
-            setClubs(data)
+            setFailed(!!error)
+            setClubs((data ?? []) as ClubSummary[])
         }
         load()
-    }, [])
+    }, [retryCount])
 
     return (
         <div className="flex flex-col min-h-screen w-full bg-zinc-50 text-black">
@@ -37,6 +47,8 @@ export default function ClubsPage() {
                         <Users color="#06357A" size={30} className="md:w-[35px] md:h-[35px]"/>
                         <h2 className="text-2xl md:text-3xl lg:text-4xl font-semibold">Clubs & Organizations</h2>
                     </div>
+
+                    {failed ? <UnavailableState title="Clubs are unavailable right now" onRetry={() => setRetryCount(count => count + 1)}/> : null}
 
                     <div className='grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4'>
                         {clubs === null && (
