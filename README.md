@@ -103,8 +103,8 @@ Reading the diagram from left to right:
 
 - A scheduled job runs **every four hours** for every student organization that has an Instagram URL
   stored in the database. It is triggered by calling `/api/fetch` with the header
-  `Authorization: Bearer <CRON_SECRET>`, and any other call gets a 401. The schedule itself is
-  configured outside this repo, so there is no cron file in the codebase.
+  `Authorization: Bearer <CRON_SECRET>`, and callers without that secret are refused. The schedule
+  itself is configured outside this repo, so there is no cron file in the codebase.
 - **Apify** is given that Instagram URL and a time window, and returns the account's recent posts as
   JSON.
 - Each post is sent through **OpenRouter** to an AI model, which answers one question: *is this an
