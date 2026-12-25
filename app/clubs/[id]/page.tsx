@@ -22,6 +22,8 @@ interface Club {
     socialLinks: { instagram?: string } | null
 }
 
+const POSTGRES_INVALID_ID = "22P02"
+
 function instagramHandle(url: string): string {
     const handle = url.replace(/\/+$/, "").split("/").pop()
     return handle ? `@${handle}` : "Instagram"
@@ -48,8 +50,9 @@ export default function ClubDetailPage() {
                 .maybeSingle()
 
             if (clubError || !clubData) {
-                if (clubError) console.error("Error fetching club:", clubError)
-                setProblem(clubError ? "unavailable" : "missing")
+                const unavailable = clubError !== null && clubError.code !== POSTGRES_INVALID_ID
+                if (unavailable) console.error("Error fetching club:", clubError)
+                setProblem(unavailable ? "unavailable" : "missing")
                 return
             }
             setProblem(null)
