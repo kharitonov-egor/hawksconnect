@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { hasCronSecret } from "@/app/lib/cron-auth";
 import { InstagramScraper } from "@/app/lib/apify";
 import { LLMAnalyzer } from "@/app/lib/llm";
 import { uploadFlyer } from "@/app/lib/flyer-storage";
@@ -12,6 +13,10 @@ type ScrapedPost = {
 };
 
 export async function GET(req: NextRequest) {
+
+    if (!hasCronSecret(req)) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
 
     try {
         

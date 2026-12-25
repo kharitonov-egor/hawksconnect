@@ -102,8 +102,9 @@ section assumes nothing is installed on your computer yet.
 Reading the diagram from left to right:
 
 - A scheduled job runs **every four hours** for every student organization that has an Instagram URL
-  stored in the database. It is triggered by calling `/api/fetch`; the schedule itself is configured
-  outside this repo, so there is no cron file in the codebase.
+  stored in the database. It is triggered by calling `/api/fetch` with the header
+  `Authorization: Bearer <CRON_SECRET>`, and callers without that secret are refused. The schedule
+  itself is configured outside this repo, so there is no cron file in the codebase.
 - **Apify** is given that Instagram URL and a time window, and returns the account's recent posts as
   JSON.
 - Each post is sent through **OpenRouter** to an AI model, which answers one question: *is this an
@@ -218,6 +219,7 @@ Then open `.env.local` in your editor and fill in the values:
 | `SUPABASE_SECRET_KEY` | Full-access server key | Ask Egor (**only needed for back-end work**) |
 | `APIFY_KEY` | Instagram scraping | Ask Egor (only needed for back-end work) |
 | `OPENROUTER_API_KEY` | AI classification | Ask Egor (only needed for back-end work) |
+| `CRON_SECRET` | Lets the scheduled job start a scrape | Any long random string (only needed to run the scraper) |
 | `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` | Analytics | Optional locally; leave blank |
 | `NEXT_PUBLIC_POSTHOG_HOST` | Analytics | Already filled in by the template |
 
@@ -282,6 +284,7 @@ You're now on that branch. `git status` will tell you which branch you're on at 
 ```bash
 npx tsc --noEmit    # type check, must be clean
 npm run lint        # eslint
+npm test            # needs Node 22.18 or newer, calls no paid service
 ```
 
 Fix anything these report. A PR that fails them will be sent back.
